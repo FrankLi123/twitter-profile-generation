@@ -201,6 +201,14 @@ export async function generateTwitterProfile(
       error_message: errorMessage,
     })
 
+    // 记录失败的性能指标
+    performanceMonitor.record('twitter_profile_generation', totalTime, false, {
+      style: request.style,
+      palette: request.palette,
+      error_code: errorCode,
+      error_message: errorMessage,
+    })
+
     return {
       success: false,
       metadata: {
