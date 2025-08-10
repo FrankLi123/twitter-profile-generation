@@ -1,10 +1,11 @@
-export type AssetType = 'avatar' | 'header'
+export type AssetType = 'avatar' | 'header' | 'name' | 'bio'
 
 export interface Asset {
   id: string
   job_id: string
   type: AssetType
   url: string
+  content?: string // 文本内容，用于 name/bio 类型
   key?: string // R2 存储键，用于删除等操作
   expires_at: number // Unix timestamp
   deleted_at?: number // Unix timestamp，软删除
@@ -19,6 +20,13 @@ export interface Asset {
     prompt?: string // 生成提示词
     dimensions?: string // 图片尺寸
     seed?: number // 生成种子
+    // 文本资产相关的元数据
+    text_length?: number // 文本长度
+    locale?: string // 语言/地区
+    generation_provider?: string // 文本生成提供商 (e.g., 'openai')
+    generation_model_text?: string // 文本生成模型
+    style_context?: string // 风格上下文
+    palette_context?: string // 调色板上下文
   }
 }
 
