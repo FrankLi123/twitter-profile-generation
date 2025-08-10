@@ -13,10 +13,9 @@ import type {
   NamingConfig,
   NamingConstraints,
   NamingCacheEntry,
-  NamingBudgetUsage,
-  DEFAULT_NAMING_CONFIG,
-  DEFAULT_NAMING_CONSTRAINTS
+  NamingBudgetUsage
 } from '@/types/naming'
+import { DEFAULT_NAMING_CONFIG, DEFAULT_NAMING_CONSTRAINTS } from '@/types/naming'
 
 class NamingService {
   private openai: OpenAI | null = null
