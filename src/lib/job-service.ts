@@ -200,7 +200,16 @@ class JobServiceImpl implements JobService {
       })
       
       // 调用生成服务 - S4 阶段优先使用带命名的版本
-      const result = ff.hasPreview()
+      const hasPreview = ff.hasPreview()
+      const hasR2 = featureFlags.ASSET_STORE === 'R2'
+      
+      jobLogger.info('Selecting generation method', {
+        hasPreview,
+        hasR2,
+        selected_method: hasPreview ? 'S4_with_naming' : hasR2 ? 'S3_with_assets' : 'S1_basic'
+      })
+      
+      const result = hasPreview
         ? await generateTwitterProfileWithNaming({
             style: job.style as any,
             palette: job.palette as any,
@@ -210,7 +219,7 @@ class JobServiceImpl implements JobService {
             user_tier: 'free', // S4 阶段默认免费
             request_id: id,
           }, id)
-        : featureFlags.ASSET_STORE === 'R2'
+        : hasR2
         ? await generateTwitterProfileWithAssets({
             style: job.style as any,
             palette: job.palette as any,

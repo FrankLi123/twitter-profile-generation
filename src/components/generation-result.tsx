@@ -57,11 +57,13 @@ export default function GenerationResultDisplay({ result, onReset }: GenerationR
 
   // 导出功能
   const handleExport = async () => {
-    if (!metadata.request_id) return
+    // 使用metadata.request_id或从assets中提取job_id
+    const jobId = metadata.request_id || assets?.[0]?.job_id
+    if (!jobId) return
     
     setIsExporting(true)
     try {
-      const response = await fetch(`/api/export/${metadata.request_id}`, {
+      const response = await fetch(`/api/export/${jobId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -96,18 +98,60 @@ export default function GenerationResultDisplay({ result, onReset }: GenerationR
       const a = document.createElement('a')
       a.href = url
       a.download = file.filename
+      a.style.display = 'none'
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
+    } else if (file.url) {
+      // 图片文件需要通过fetch下载（解决CORS问题）
+      downloadImage(file.url, file.filename)
     } else {
-      // 图片文件直接下载
+      console.error('File has no URL:', file)
+    }
+  }
+
+  // 下载图片文件（解决CORS问题）
+  const downloadImage = async (imageUrl: string, filename: string) => {
+    try {
+      console.log('Starting download:', imageUrl, filename)
+      
+      const response = await fetch(imageUrl, { 
+        mode: 'cors',
+        cache: 'no-cache',
+        credentials: 'omit'
+      })
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`)
+      }
+      
+      const blob = await response.blob()
+      console.log('Blob created:', blob.size, 'bytes')
+      
+      const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      a.href = file.url
-      a.download = file.filename
+      a.href = url
+      a.download = filename || 'download'
+      a.style.display = 'none'
       document.body.appendChild(a)
+      
+      // 确保文件下载
       a.click()
-      document.body.removeChild(a)
+      
+      // 清理
+      setTimeout(() => {
+        document.body.removeChild(a)
+        URL.revokeObjectURL(url)
+      }, 100)
+      
+      console.log('Download initiated successfully')
+      
+    } catch (error) {
+      console.error('Download failed:', error)
+      alert(`下载失败: ${error.message}。图片将在新窗口中打开。`)
+      // 回退到直接打开链接
+      window.open(imageUrl, '_blank')
     }
   }
 
@@ -316,16 +360,15 @@ export default function GenerationResultDisplay({ result, onReset }: GenerationR
                   className="w-16 h-16 rounded-full object-cover border border-gray-200 mx-auto"
                 />
               </div>
-              <a
-                href={avatar_url}
-                download={`twitter-avatar-${metadata.style}-${metadata.palette}.png`}
+              <button
+                onClick={() => downloadImage(avatar_url, `twitter-avatar-${metadata.style}-${metadata.palette}.png`)}
                 className="w-full inline-flex items-center justify-center px-3 py-2 border border-gray-300 shadow-sm text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
               >
                 <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
                 下载
-              </a>
+              </button>
             </div>
 
             {/* 横幅下载 */}
@@ -341,16 +384,15 @@ export default function GenerationResultDisplay({ result, onReset }: GenerationR
                   className="w-full h-8 object-cover border border-gray-200 rounded"
                 />
               </div>
-              <a
-                href={header_url}
-                download={`twitter-header-${metadata.style}-${metadata.palette}.png`}
+              <button
+                onClick={() => downloadImage(header_url, `twitter-header-${metadata.style}-${metadata.palette}.png`)}
                 className="w-full inline-flex items-center justify-center px-3 py-2 border border-gray-300 shadow-sm text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
               >
                 <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
                 下载
-              </a>
+              </button>
             </div>
 
             {/* 用户名下载 */}

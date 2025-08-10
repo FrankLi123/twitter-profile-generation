@@ -85,8 +85,8 @@ export async function POST(
     }
 
     // 获取 job 信息
-    const job = jobService.getJob(job_id)
-    if (!job) {
+    const jobResponse = await jobService.getJob(job_id)
+    if (!jobResponse.success || !jobResponse.job) {
       return NextResponse.json({
         success: false,
         error: {
@@ -95,6 +95,8 @@ export async function POST(
         }
       } as ExportResponse, { status: 404 })
     }
+
+    const job = jobResponse.job
 
     // 检查 job 状态
     if (job.status !== 'SUCCEEDED') {
@@ -108,8 +110,8 @@ export async function POST(
     }
 
     // 获取资产列表
-    const assets = assetService.getAssetsByJobId(job_id)
-    if (!assets || assets.length === 0) {
+    const assetsResponse = await assetService.getJobAssets(job_id)
+    if (!assetsResponse.success || !assetsResponse.assets || assetsResponse.assets.length === 0) {
       return NextResponse.json({
         success: false,
         error: {
@@ -118,6 +120,8 @@ export async function POST(
         }
       } as ExportResponse, { status: 404 })
     }
+
+    const assets = assetsResponse.assets
 
     // 生成导出文件列表
     const exportFiles = await generateExportFiles(
@@ -199,8 +203,8 @@ export async function GET(
     }
 
     // 获取 job 信息
-    const job = jobService.getJob(job_id)
-    if (!job) {
+    const jobResponse = await jobService.getJob(job_id)
+    if (!jobResponse.success || !jobResponse.job) {
       return NextResponse.json({
         success: false,
         error: {
@@ -210,21 +214,23 @@ export async function GET(
       }, { status: 404 })
     }
 
+    const job = jobResponse.job
+
     // 获取资产信息
-    const assets = assetService.getAssetsByJobId(job_id)
+    const assetsResponse = await assetService.getJobAssets(job_id)
     
     return NextResponse.json({
       success: true,
       data: {
         job_id,
         job_status: job.status,
-        assets: assets?.map(asset => ({
+        assets: assetsResponse.success && assetsResponse.assets ? assetsResponse.assets.map(asset => ({
           type: asset.type,
           url: asset.url,
           content: asset.content,
           expires_at: asset.expires_at,
           metadata: asset.metadata
-        })) || [],
+        })) : [],
         export_capabilities: {
           formats: ['individual'],
           can_include_metadata: true,
@@ -260,11 +266,25 @@ async function generateExportFiles(
     format: string
     include_metadata: boolean
     filename_prefix: string
-    job: any
+    job: Job
   }
-): Promise<ExportResponse['data']['files']> {
+): Promise<Array<{
+  type: 'avatar' | 'header' | 'name' | 'bio' | 'metadata'
+  filename: string
+  url: string
+  expires_at: number
+  size_bytes?: number
+  content_type?: string
+}>> {
   const { format, include_metadata, filename_prefix, job } = options
-  const files: ExportResponse['data']['files'] = []
+  const files: Array<{
+    type: 'avatar' | 'header' | 'name' | 'bio' | 'metadata'
+    filename: string
+    url: string
+    expires_at: number
+    size_bytes?: number
+    content_type?: string
+  }> = []
 
   // 为每个资产生成文件条目
   for (const asset of assets) {

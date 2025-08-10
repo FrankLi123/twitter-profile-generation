@@ -434,40 +434,60 @@ class AssetService {
   }> {
     return await withRetry(
       async () => {
-        const response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'User-Agent': 'TwitterProfile/1.0',
-          },
-        })
+        // 增加超时控制
+        const controller = new AbortController()
+        const timeoutId = setTimeout(() => controller.abort(), 15000) // 15秒超时
 
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`)
-        }
+        try {
+          const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'TwitterProfile/1.0',
+              'Accept': 'image/*',
+              'Cache-Control': 'no-cache',
+            },
+            signal: controller.signal,
+          })
 
-        const contentType = response.headers.get('Content-Type') || 'image/png'
-        const buffer = Buffer.from(await response.arrayBuffer())
+          clearTimeout(timeoutId)
 
-        // 验证文件大小（最大 10MB）
-        if (buffer.length > 10 * 1024 * 1024) {
-          throw new Error('File size exceeds 10MB limit')
-        }
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+          }
 
-        // 基本的图片格式验证
-        if (!contentType.startsWith('image/')) {
-          throw new Error(`Invalid content type: ${contentType}`)
-        }
+          const contentType = response.headers.get('Content-Type') || 'image/png'
+          const buffer = Buffer.from(await response.arrayBuffer())
 
-        return {
-          success: true,
-          buffer,
-          contentType,
+          // 验证文件大小（最大 10MB）
+          if (buffer.length > 10 * 1024 * 1024) {
+            throw new Error('File size exceeds 10MB limit')
+          }
+
+          // 基本的图片格式验证
+          if (!contentType.startsWith('image/')) {
+            throw new Error(`Invalid content type: ${contentType}`)
+          }
+
+          logger.info('Image downloaded successfully', {
+            url,
+            content_type: contentType,
+            size_bytes: buffer.length
+          })
+
+          return {
+            success: true,
+            buffer,
+            contentType,
+          }
+        } catch (error) {
+          clearTimeout(timeoutId)
+          throw error
         }
       },
       {
-        maxAttempts: 3,
-        baseDelay: 1000,
-        maxDelay: 5000,
+        maxAttempts: 5, // 增加重试次数
+        baseDelay: 2000, // 增加延迟
+        maxDelay: 10000,
       },
       {
         operationName: 'download_image',
