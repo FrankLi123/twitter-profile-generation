@@ -9,6 +9,7 @@ import { type Asset } from './asset'
 // Job 状态枚举
 export enum JobStatus {
   CREATED = 'CREATED',
+  QUEUED = 'QUEUED',    // S5 阶段新增：已投递到队列
   RUNNING = 'RUNNING', 
   SUCCEEDED = 'SUCCEEDED',
   FAILED = 'FAILED'
@@ -27,6 +28,7 @@ export interface Job {
   
   // 时间戳
   created_at: number
+  queued_at?: number    // S5 阶段新增：队列投递时间
   started_at?: number
   finished_at?: number
   
@@ -82,6 +84,7 @@ export interface JobResponse {
     id: string
     status: JobStatus
     created_at: number
+    queued_at?: number    // S5 阶段新增：队列投递时间
     started_at?: number
     finished_at?: number
     progress?: number // 0-100，S2 阶段暂时不使用
@@ -118,6 +121,7 @@ export interface JobResponse {
 // Job 更新请求
 export interface UpdateJobRequest {
   status?: JobStatus
+  queued_at?: number    // S5 阶段新增：队列投递时间
   started_at?: number
   finished_at?: number
   avatar_url?: string
