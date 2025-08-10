@@ -13,9 +13,10 @@ import {
   UpdateJobRequest 
 } from '@/types/job'
 import { memoryJobStore } from './job-store'
-import { generateTwitterProfile, generateTwitterProfileWithAssets } from './generation-service'
+import { generateTwitterProfile, generateTwitterProfileWithAssets, generateTwitterProfileWithNaming } from './generation-service'
 import { assetService } from './asset-service'
 import { featureFlags } from './env'
+import { ff } from './feature-flags'
 import logger, { createJobLogger } from './logger'
 import { performanceMonitor } from './performance-monitor'
 
@@ -198,15 +199,25 @@ class JobServiceImpl implements JobService {
         started_at: Date.now()
       })
       
-      // 调用生成服务 - S3 阶段使用带资产的版本
-      const result = featureFlags.ASSET_STORE === 'R2'
+      // 调用生成服务 - S4 阶段优先使用带命名的版本
+      const result = ff.hasPreview()
+        ? await generateTwitterProfileWithNaming({
+            style: job.style as any,
+            palette: job.palette as any,
+            with_photo: job.with_photo,
+            user_prompt: job.user_prompt,
+            additional_keywords: job.additional_keywords,
+            user_tier: 'free', // S4 阶段默认免费
+            request_id: id,
+          }, id)
+        : featureFlags.ASSET_STORE === 'R2'
         ? await generateTwitterProfileWithAssets({
             style: job.style as any,
             palette: job.palette as any,
             with_photo: job.with_photo,
             user_prompt: job.user_prompt,
             additional_keywords: job.additional_keywords,
-            user_tier: 'free', // S2 阶段默认免费
+            user_tier: 'free', // 回退到 S3 版本
             request_id: id,
           }, id)
         : await generateTwitterProfile({
@@ -215,7 +226,7 @@ class JobServiceImpl implements JobService {
             with_photo: job.with_photo,
             user_prompt: job.user_prompt,
             additional_keywords: job.additional_keywords,
-            user_tier: 'free', // S2 阶段默认免费
+            user_tier: 'free', // 回退到 S1 版本
             request_id: id,
           })
       
