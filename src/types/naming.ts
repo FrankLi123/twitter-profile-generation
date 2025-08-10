@@ -51,7 +51,7 @@ export interface NamingConfig {
 export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   provider: 'openai',
   model: 'gpt-4o-mini',
-  timeout_ms: 1200,
+  timeout_ms: 30000, // 增加到30秒
   max_tokens: 500,
   temperature: 0.7,
   cache_ttl_minutes: 15,

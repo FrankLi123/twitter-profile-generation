@@ -28,18 +28,19 @@ class NamingService {
     this.config = { ...DEFAULT_NAMING_CONFIG }
     this.constraints = { ...DEFAULT_NAMING_CONSTRAINTS }
     
-    // 初始化 OpenAI 客户端
+    // 应用环境变量覆盖（在初始化OpenAI客户端之前）
+    if (env.LLM_MODEL) this.config.model = env.LLM_MODEL
+    if (env.LLM_TIMEOUT_MS) this.config.timeout_ms = env.LLM_TIMEOUT_MS
+    if (env.LLM_DAILY_BUDGET_USD) this.config.daily_budget_usd = env.LLM_DAILY_BUDGET_USD
+
+    // 初始化 OpenAI 客户端（使用更新后的配置）
     if (env.OPENAI_API_KEY) {
       this.openai = new OpenAI({
         apiKey: env.OPENAI_API_KEY,
         timeout: this.config.timeout_ms,
+        maxRetries: 2, // 增加重试次数
       })
     }
-
-    // 应用环境变量覆盖
-    if (env.LLM_MODEL) this.config.model = env.LLM_MODEL
-    if (env.LLM_TIMEOUT_MS) this.config.timeout_ms = env.LLM_TIMEOUT_MS
-    if (env.LLM_DAILY_BUDGET_USD) this.config.daily_budget_usd = env.LLM_DAILY_BUDGET_USD
   }
 
   /**
@@ -191,6 +192,15 @@ class NamingService {
    */
   private async generateWithOpenAI(request: NamingRequest): Promise<NamingCandidate[]> {
     const prompt = this.buildPrompt(request)
+    
+    logger.info('Calling OpenAI API', {
+      type: 'openai_request',
+      model: this.config.model,
+      timeout_ms: this.config.timeout_ms,
+      max_tokens: this.config.max_tokens,
+      temperature: this.config.temperature,
+      prompt_length: prompt.length
+    })
     
     const completion = await this.openai!.chat.completions.create({
       model: this.config.model,
