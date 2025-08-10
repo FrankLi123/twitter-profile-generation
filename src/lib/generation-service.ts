@@ -40,6 +40,9 @@ export interface GenerationResult {
     prompt_used: string
     seed?: number
     storage_provider?: string // S3 阶段新增：存储提供商
+    // S4 阶段：命名功能标记
+    naming_enabled?: boolean
+    naming_success?: boolean
   }
   error?: {
     code: string
