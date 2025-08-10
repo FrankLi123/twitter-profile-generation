@@ -34,6 +34,7 @@ export interface CreateAssetRequest {
   job_id: string
   type: AssetType
   url: string
+  content?: string // 文本内容，用于 name/bio 类型
   key?: string
   expires_in_seconds?: number // 过期时间（秒），默认 24*60*60
   metadata?: Asset['metadata']
@@ -104,7 +105,7 @@ export const DEFAULT_ASSET_CONFIG: AssetStorageConfig = {
   provider: 'local',
   ttl_hours: 24,
   max_file_size_mb: 10,
-  allowed_content_types: ['image/png', 'image/jpeg', 'image/webp'],
+  allowed_content_types: ['image/png', 'image/jpeg', 'image/webp', 'text/plain'],
   cleanup_interval_hours: 6,
 }
 
