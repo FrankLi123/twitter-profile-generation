@@ -13,7 +13,8 @@ import {
   UpdateJobRequest 
 } from '@/types/job'
 import { memoryJobStore } from './job-store'
-import { generateTwitterProfile } from './generation-service'
+import { generateTwitterProfile, generateTwitterProfileWithAssets } from './generation-service'
+import { assetService } from './asset-service'
 import { featureFlags } from './env'
 import logger, { createJobLogger } from './logger'
 import { performanceMonitor } from './performance-monitor'
@@ -121,6 +122,22 @@ class JobServiceImpl implements JobService {
             generation_time_ms: job.metadata?.generation_time_ms || 0,
             estimated_cost_cents: job.metadata?.estimated_cost_cents || 0,
             seed: job.metadata?.seed,
+            storage_provider: job.metadata?.storage_provider,
+          }
+        }
+
+        // S3 阶段：如果启用了资产存储，也返回资产信息
+        if (featureFlags.ASSET_STORE === 'R2') {
+          try {
+            const assetsResult = await assetService.getJobAssets(job.id)
+            if (assetsResult.success && assetsResult.assets) {
+              response.job!.result!.assets = assetsResult.assets
+            }
+          } catch (error) {
+            logger.warn('Failed to fetch job assets', {
+              job_id: job.id,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            })
           }
         }
       }
@@ -181,16 +198,26 @@ class JobServiceImpl implements JobService {
         started_at: Date.now()
       })
       
-      // 调用生成服务
-      const result = await generateTwitterProfile({
-        style: job.style as any,
-        palette: job.palette as any,
-        with_photo: job.with_photo,
-        user_prompt: job.user_prompt,
-        additional_keywords: job.additional_keywords,
-        user_tier: 'free', // S2 阶段默认免费
-        request_id: id,
-      })
+      // 调用生成服务 - S3 阶段使用带资产的版本
+      const result = featureFlags.ASSET_STORE === 'R2'
+        ? await generateTwitterProfileWithAssets({
+            style: job.style as any,
+            palette: job.palette as any,
+            with_photo: job.with_photo,
+            user_prompt: job.user_prompt,
+            additional_keywords: job.additional_keywords,
+            user_tier: 'free', // S2 阶段默认免费
+            request_id: id,
+          }, id)
+        : await generateTwitterProfile({
+            style: job.style as any,
+            palette: job.palette as any,
+            with_photo: job.with_photo,
+            user_prompt: job.user_prompt,
+            additional_keywords: job.additional_keywords,
+            user_tier: 'free', // S2 阶段默认免费
+            request_id: id,
+          })
       
       const processingTime = Date.now() - startTime
       

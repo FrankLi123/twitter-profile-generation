@@ -2,7 +2,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } fro
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { env, featureFlags } from './env'
 import logger from './logger'
-import { toAppError } from './error-handler'
+import { normalizeError } from './error-handler'
 
 interface R2Config {
   endpoint: string
@@ -127,7 +127,7 @@ class R2Client {
         key,
       }
     } catch (error) {
-      const appError = toAppError(error, 'R2_UPLOAD_FAILED')
+      const appError = normalizeError(error)
       logger.error('Failed to upload file to R2', {
         key,
         error: appError.message,
@@ -136,7 +136,7 @@ class R2Client {
       return {
         success: false,
         error: {
-          code: appError.code,
+          code: 'R2_UPLOAD_FAILED',
           message: appError.message,
         },
       }
@@ -184,7 +184,7 @@ class R2Client {
         expiresAt,
       }
     } catch (error) {
-      const appError = toAppError(error, 'PRESIGNED_URL_FAILED')
+      const appError = normalizeError(error)
       logger.error('Failed to generate presigned URL', {
         key,
         error: appError.message,
@@ -193,7 +193,7 @@ class R2Client {
       return {
         success: false,
         error: {
-          code: appError.code,
+          code: 'PRESIGNED_URL_FAILED',
           message: appError.message,
         },
       }
@@ -226,7 +226,7 @@ class R2Client {
 
       return { success: true }
     } catch (error) {
-      const appError = toAppError(error, 'R2_DELETE_FAILED')
+      const appError = normalizeError(error)
       logger.error('Failed to delete file from R2', {
         key,
         error: appError.message,
@@ -235,7 +235,7 @@ class R2Client {
       return {
         success: false,
         error: {
-          code: appError.code,
+          code: 'R2_DELETE_FAILED',
           message: appError.message,
         },
       }

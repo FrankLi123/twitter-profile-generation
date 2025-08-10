@@ -1,7 +1,10 @@
 /**
  * Job 系统类型定义
  * S2 阶段：内存存储的任务状态管理
+ * S3 阶段：支持资产存储
  */
+
+import { type Asset } from './asset'
 
 // Job 状态枚举
 export enum JobStatus {
@@ -38,6 +41,7 @@ export interface Job {
     estimated_cost_cents?: number
     seed?: number
     request_id?: string
+    storage_provider?: string // S3 阶段新增：存储提供商
   }
   
   // 错误信息
@@ -86,6 +90,7 @@ export interface JobResponse {
     result?: {
       avatar_url: string
       header_url: string
+      assets?: Asset[] // S3 阶段新增：资产列表
       metadata: {
         style: string
         palette: string
@@ -93,6 +98,7 @@ export interface JobResponse {
         generation_time_ms: number
         estimated_cost_cents: number
         seed?: number
+        storage_provider?: string // S3 阶段新增：存储提供商
       }
     }
     
