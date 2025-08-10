@@ -1,90 +1,166 @@
+'use client'
+
+import { useState } from 'react'
 import { featureFlags } from '@/lib/env'
+import GenerationForm from '@/components/generation-form'
+import GenerationResultDisplay from '@/components/generation-result'
+import type { GenerationRequest, GenerationResult } from '@/types/generation'
 
 export default function HomePage() {
-  return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-8">
-      <div className="max-w-4xl w-full text-center space-y-8">
-        <h1 className="text-4xl md:text-6xl font-bold text-balance">
-          一键生成 Twitter 形象包
-        </h1>
-        
-        <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto">
-          10 秒内得到成套且一致的头像、横幅、名字和 Bio。
-          专为 Twitter/X 优化，导出即用。
-        </p>
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [result, setResult] = useState<GenerationResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [showDebugInfo, setShowDebugInfo] = useState(false)
 
-        <div className="space-y-4">
-          <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">应用状态</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span>环境:</span>
-                  <span className="font-mono">{process.env.NODE_ENV}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>假数据模式:</span>
-                  <span className={`font-mono ${featureFlags.FAKE_PROVIDER ? 'text-green-600' : 'text-red-600'}`}>
-                    {featureFlags.FAKE_PROVIDER ? '✓ 启用' : '✗ 禁用'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>直连 Fal:</span>
-                  <span className={`font-mono ${featureFlags.FAL_DIRECT ? 'text-green-600' : 'text-gray-500'}`}>
-                    {featureFlags.FAL_DIRECT ? '✓ 启用' : '○ 禁用'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>任务系统:</span>
-                  <span className={`font-mono ${featureFlags.JOBS ? 'text-green-600' : 'text-gray-500'}`}>
-                    {featureFlags.JOBS ? '✓ 启用' : '○ 禁用'}
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span>存储方式:</span>
-                  <span className="font-mono">{featureFlags.ASSET_STORE}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>预览功能:</span>
-                  <span className={`font-mono ${featureFlags.PREVIEW ? 'text-green-600' : 'text-gray-500'}`}>
-                    {featureFlags.PREVIEW ? '✓ 启用' : '○ 禁用'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>异步处理:</span>
-                  <span className={`font-mono ${featureFlags.ASYNC ? 'text-green-600' : 'text-gray-500'}`}>
-                    {featureFlags.ASYNC ? '✓ 启用' : '○ 禁用'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>付费功能:</span>
-                  <span className={`font-mono ${featureFlags.PAYWALL ? 'text-green-600' : 'text-gray-500'}`}>
-                    {featureFlags.PAYWALL ? '✓ 启用' : '○ 禁用'}
-                  </span>
-                </div>
-              </div>
+  const handleGenerate = async (request: GenerationRequest) => {
+    setIsGenerating(true)
+    setError(null)
+    setResult(null)
+
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(request),
+      })
+
+      const data = await response.json()
+      
+      if (response.ok) {
+        setResult(data)
+      } else {
+        setError(data.error?.message || '生成失败，请重试')
+      }
+    } catch (err) {
+      console.error('Generation error:', err)
+      setError('网络错误，请检查连接后重试')
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleReset = () => {
+    setResult(null)
+    setError(null)
+  }
+
+  const canGenerate = featureFlags.FAL_DIRECT || featureFlags.FAKE_PROVIDER
+
+  return (
+    <main className="min-h-screen bg-gray-50">
+      {/* 头部 */}
+      <div className="bg-white shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="text-center space-y-4">
+            <h1 className="text-4xl md:text-5xl font-bold text-gray-900">
+              一键生成 Twitter 形象包
+            </h1>
+            <p className="text-lg md:text-xl text-gray-600 max-w-3xl mx-auto">
+              10 秒内得到成套且一致的头像、横幅。
+              专为 Twitter/X 优化，导出即用。
+            </p>
+            
+            {/* 阶段指示器 */}
+            <div className="inline-flex items-center px-3 py-1 rounded-full text-sm bg-blue-100 text-blue-800">
+              <span className="w-2 h-2 bg-blue-600 rounded-full mr-2"></span>
+              S1 阶段 - 直连生成
             </div>
           </div>
+        </div>
+      </div>
 
-          <div className="text-sm text-muted-foreground">
-            当前处于 <strong>S0 基础壳</strong> 阶段 - 应用骨架已就绪，等待功能开发。
+      {/* 主内容 */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {!canGenerate ? (
+          // 服务不可用状态
+          <div className="max-w-2xl mx-auto">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
+              <div className="flex justify-center mb-4">
+                <svg className="h-12 w-12 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 15.5c-.77.833.192 2.5 1.732 2.5z" />
+                </svg>
+              </div>
+              <h3 className="text-lg font-medium text-red-800 mb-2">
+                生成服务暂不可用
+              </h3>
+              <p className="text-red-700 mb-4">
+                需要启用 FAL_DIRECT 或 FAKE_PROVIDER 功能标志
+              </p>
+              <button
+                onClick={() => setShowDebugInfo(!showDebugInfo)}
+                className="text-sm text-red-600 hover:text-red-800 underline"
+              >
+                {showDebugInfo ? '隐藏' : '显示'}调试信息
+              </button>
+            </div>
+
+            {showDebugInfo && (
+              <div className="mt-4 bg-gray-100 rounded-lg p-6">
+                <h4 className="text-sm font-medium text-gray-900 mb-3">当前功能标志状态</h4>
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <span>假数据模式:</span>
+                      <span className={`font-mono ${featureFlags.FAKE_PROVIDER ? 'text-green-600' : 'text-red-600'}`}>
+                        {featureFlags.FAKE_PROVIDER ? '✓ 启用' : '✗ 禁用'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>直连 Fal:</span>
+                      <span className={`font-mono ${featureFlags.FAL_DIRECT ? 'text-green-600' : 'text-red-600'}`}>
+                        {featureFlags.FAL_DIRECT ? '✓ 启用' : '✗ 禁用'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <span>环境:</span>
+                      <span className="font-mono">{process.env.NODE_ENV}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>阶段:</span>
+                      <span className="font-mono">S1</span>
+                    </div>
+                  </div>
+                </div>
+                
+                <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded">
+                  <p className="text-xs text-yellow-800">
+                    <strong>提示:</strong> 请检查环境变量配置，确保 FF_FAKE_PROVIDER=true 或 FF_FAL_DIRECT=true
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
+        ) : result ? (
+          // 显示生成结果
+          <GenerationResultDisplay result={result} onReset={handleReset} />
+        ) : (
+          // 显示生成表单
+          <GenerationForm
+            onGenerate={handleGenerate}
+            isGenerating={isGenerating}
+            result={result}
+            error={error}
+          />
+        )}
+      </div>
 
-          <div className="space-x-4">
-            <button 
-              className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-              disabled
-            >
-              开始生成 (即将推出)
-            </button>
-            <a 
-              href="/api/health" 
-              className="inline-block px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-            >
-              检查系统状态
-            </a>
+      {/* 页脚信息 */}
+      <div className="bg-white border-t border-gray-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="text-center text-sm text-gray-500 space-y-2">
+            <p>
+              当前版本: S1 阶段 | 
+              服务状态: {canGenerate ? '可用' : '不可用'} |
+              {featureFlags.FAKE_PROVIDER && ' 演示模式 |'}
+              <a href="/api/health" className="text-blue-600 hover:text-blue-800 ml-1">
+                系统状态
+              </a>
+            </p>
+            <p>生成的图像仅供个人使用，请遵守相关服务条款</p>
           </div>
         </div>
       </div>
