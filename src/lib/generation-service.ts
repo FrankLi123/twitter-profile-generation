@@ -9,6 +9,8 @@ import { featureFlags } from './env'
 import logger, { createRequestLogger } from './logger'
 import { performanceMonitor } from './performance-monitor'
 import { assetService } from './asset-service'
+import { namingService } from './naming-service'
+import { ff } from './feature-flags'
 import { Asset } from '@/types/asset'
 
 // 生成请求
@@ -633,6 +635,178 @@ export async function checkGenerationServiceHealth(): Promise<{
     status,
     message,
     checks,
+  }
+}
+
+/**
+ * 生成 Twitter 形象包（S4版本：包含命名功能）
+ * 支持资产存储、预签名 URL 和 LLM 生成的名字/Bio
+ */
+export async function generateTwitterProfileWithNaming(
+  request: GenerationRequest,
+  jobId: string
+): Promise<GenerationResult> {
+  const startTime = Date.now()
+  const requestId = request.request_id || generateRequestId()
+  const reqLogger = createRequestLogger(requestId)
+  const userTier = request.user_tier || 'free'
+
+  reqLogger.info('Starting Twitter profile generation with naming', {
+    job_id: jobId,
+    style: request.style,
+    palette: request.palette,
+    with_photo: request.with_photo,
+    user_tier: userTier,
+    storage_enabled: featureFlags.ASSET_STORE === 'R2',
+    naming_enabled: ff.hasPreview(),
+  })
+
+  try {
+    // 1. 并行生成图像和命名内容
+    const [imageResult, namingResult] = await Promise.allSettled([
+      // 生成图像（使用现有的 generateTwitterProfileWithAssets）
+      generateTwitterProfileWithAssets(request, jobId),
+      
+      // 生成命名内容（如果启用）
+      ff.hasPreview() ? namingService.generateCandidates({
+        style: request.style,
+        palette: request.palette,
+        locale: 'zh', // 默认中文，后续可配置
+        count: 1, // S4阶段只生成1个候选
+      }) : Promise.resolve(null)
+    ])
+
+    // 2. 处理图像生成结果
+    if (imageResult.status === 'rejected') {
+      throw new Error(`Image generation failed: ${imageResult.reason}`)
+    }
+
+    if (!imageResult.value.success) {
+      throw new Error(`Image generation failed: ${imageResult.value.error?.message}`)
+    }
+
+    const generationResult = imageResult.value
+    let allAssets = generationResult.assets || []
+
+    // 3. 处理命名生成结果
+    if (ff.hasPreview() && namingResult.status === 'fulfilled' && namingResult.value) {
+      if (namingResult.value.success && namingResult.value.data?.candidates?.[0]) {
+        const candidate = namingResult.value.data.candidates[0]
+        
+        reqLogger.info('Naming generated successfully', {
+          name: candidate.name,
+          bio_length: candidate.bio.length,
+          confidence: candidate.confidence,
+          provider: namingResult.value.data.provider
+        })
+
+        // 存储名字资产
+        try {
+          const nameAssetResult = await assetService.storeTextAsset(
+            jobId,
+            'name',
+            candidate.name,
+            {
+              generation_provider: namingResult.value.data.provider,
+              generation_model_text: namingResult.value.data.model,
+              confidence: candidate.confidence,
+              style_context: request.style,
+              palette_context: request.palette,
+              locale: 'zh'
+            }
+          )
+
+          if (nameAssetResult.success && nameAssetResult.asset) {
+            allAssets.push(nameAssetResult.asset)
+          }
+        } catch (nameError) {
+          reqLogger.warn('Failed to store name asset', { error: nameError })
+        }
+
+        // 存储Bio资产
+        try {
+          const bioAssetResult = await assetService.storeTextAsset(
+            jobId,
+            'bio',
+            candidate.bio,
+            {
+              generation_provider: namingResult.value.data.provider,
+              generation_model_text: namingResult.value.data.model,
+              confidence: candidate.confidence,
+              style_context: request.style,
+              palette_context: request.palette,
+              locale: 'zh'
+            }
+          )
+
+          if (bioAssetResult.success && bioAssetResult.asset) {
+            allAssets.push(bioAssetResult.asset)
+          }
+        } catch (bioError) {
+          reqLogger.warn('Failed to store bio asset', { error: bioError })
+        }
+      } else {
+        reqLogger.warn('Naming generation failed', {
+          naming_error: namingResult.value?.error,
+          naming_success: namingResult.value?.success
+        })
+      }
+    } else if (namingResult.status === 'rejected') {
+      reqLogger.warn('Naming generation rejected', {
+        naming_error: namingResult.reason
+      })
+    }
+
+    const totalTime = Date.now() - startTime
+
+    reqLogger.info('Twitter profile generation with naming completed', {
+      total_time_ms: totalTime,
+      image_success: imageResult.value.success,
+      naming_enabled: ff.hasPreview(),
+      naming_success: namingResult.status === 'fulfilled' && namingResult.value?.success,
+      total_assets: allAssets.length
+    })
+
+    // 返回完整结果
+    return {
+      ...generationResult,
+      assets: allAssets,
+      metadata: {
+        ...generationResult.metadata,
+        generation_time_ms: totalTime,
+        naming_enabled: ff.hasPreview(),
+        naming_success: namingResult.status === 'fulfilled' && namingResult.value?.success || false,
+      }
+    }
+
+  } catch (error) {
+    const totalTime = Date.now() - startTime
+    
+    reqLogger.error('Twitter profile generation with naming failed', {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+      total_time_ms: totalTime
+    })
+
+    return {
+      success: false,
+      metadata: {
+        request_id: requestId,
+        style: request.style,
+        palette: request.palette,
+        model_used: 'unknown',
+        generation_time_ms: totalTime,
+        estimated_cost_cents: 0,
+        prompt_used: '',
+        naming_enabled: ff.hasPreview(),
+        naming_success: false,
+      },
+      error: {
+        code: 'GENERATION_WITH_NAMING_FAILED',
+        message: error instanceof Error ? error.message : 'Generation with naming failed',
+        details: error
+      }
+    }
   }
 }
 
