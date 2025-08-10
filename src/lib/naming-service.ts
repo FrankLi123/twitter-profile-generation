@@ -193,16 +193,7 @@ class NamingService {
   private async generateWithOpenAI(request: NamingRequest): Promise<NamingCandidate[]> {
     const prompt = this.buildPrompt(request)
     
-    logger.info('Calling OpenAI API', {
-      type: 'openai_request',
-      model: this.config.model,
-      timeout_ms: this.config.timeout_ms,
-      max_tokens: this.config.max_tokens,
-      temperature: this.config.temperature,
-      prompt_length: prompt.length
-    })
-    
-    const completion = await this.openai!.chat.completions.create({
+    const requestPayload = {
       model: this.config.model,
       messages: [
         {
@@ -217,21 +208,106 @@ class NamingService {
       max_tokens: this.config.max_tokens,
       temperature: this.config.temperature,
       response_format: { type: 'json_object' }
+    }
+
+    logger.info('OpenAI API call initiated', {
+      type: 'openai_api_call',
+      model: this.config.model,
+      timeout_ms: this.config.timeout_ms,
+      max_tokens: this.config.max_tokens,
+      temperature: this.config.temperature,
+      prompt_length: prompt.length,
+      request_payload: {
+        model: requestPayload.model,
+        messages_count: requestPayload.messages.length,
+        system_message_length: requestPayload.messages[0].content.length,
+        user_message_length: requestPayload.messages[1].content.length,
+        max_tokens: requestPayload.max_tokens,
+        temperature: requestPayload.temperature,
+        response_format: requestPayload.response_format
+      },
+      full_prompt: prompt // 完整的提示词，方便调试
+    })
+    
+    const apiCallStartTime = Date.now()
+    const completion = await this.openai!.chat.completions.create(requestPayload)
+    const apiCallDuration = Date.now() - apiCallStartTime
+
+    logger.info('OpenAI API call completed', {
+      type: 'openai_api_response',
+      api_call_duration_ms: apiCallDuration,
+      response_metadata: {
+        id: completion.id,
+        object: completion.object,
+        created: completion.created,
+        model: completion.model,
+        choices_count: completion.choices.length,
+        usage: completion.usage ? {
+          prompt_tokens: completion.usage.prompt_tokens,
+          completion_tokens: completion.usage.completion_tokens,
+          total_tokens: completion.usage.total_tokens,
+          estimated_cost_usd: completion.usage.total_tokens * 0.00015 / 1000 // GPT-4o-mini估算
+        } : null,
+        finish_reason: completion.choices[0]?.finish_reason,
+        response_length: completion.choices[0]?.message?.content?.length || 0
+      }
     })
 
     const response = completion.choices[0]?.message?.content
     if (!response) {
+      logger.error('Empty response from OpenAI', {
+        type: 'openai_empty_response',
+        completion_id: completion.id,
+        choices: completion.choices,
+        usage: completion.usage
+      })
       throw new Error('No response from OpenAI')
     }
 
+    logger.debug('OpenAI raw response content', {
+      type: 'openai_raw_response',
+      completion_id: completion.id,
+      content_preview: response.substring(0, 200),
+      content_length: response.length,
+      full_content: response // 完整响应内容，用于调试
+    })
+
     try {
       const parsed = JSON.parse(response)
-      return this.parseOpenAIResponse(parsed)
+      
+      logger.debug('OpenAI response parsed successfully', {
+        type: 'openai_parse_success',
+        completion_id: completion.id,
+        parsed_structure: {
+          has_candidates: !!parsed.candidates,
+          candidates_count: Array.isArray(parsed.candidates) ? parsed.candidates.length : 0,
+          keys: Object.keys(parsed)
+        }
+      })
+      
+      const candidates = this.parseOpenAIResponse(parsed)
+      
+      logger.info('OpenAI candidates processed', {
+        type: 'openai_candidates_processed',
+        completion_id: completion.id,
+        candidates_count: candidates.length,
+        candidates_preview: candidates.map(c => ({
+          name: c.name,
+          bio_length: c.bio.length,
+          confidence: c.confidence
+        }))
+      })
+      
+      return candidates
+      
     } catch (parseError) {
       logger.error('Failed to parse OpenAI response', {
         type: 'openai_parse_error',
-        response,
-        error: parseError
+        completion_id: completion.id,
+        response_preview: response.substring(0, 500),
+        response_length: response.length,
+        error: parseError instanceof Error ? parseError.message : String(parseError),
+        full_response: response // 完整响应，方便调试解析问题
       })
       throw new Error('Failed to parse AI response')
     }
