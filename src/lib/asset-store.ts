@@ -51,6 +51,7 @@ class AssetStore {
         job_id: request.job_id,
         type: request.type,
         url: request.url,
+        content: request.content,
         key: request.key,
         expires_at: now + expiresInSeconds * 1000,
         created_at: now,
