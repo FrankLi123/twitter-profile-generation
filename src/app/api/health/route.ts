@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getEnvConfig, getSafeEnvForLogging } from '@/lib/env'
 import { getPerformanceHealth } from '@/lib/performance-monitor'
+import { assetService } from '@/lib/asset-service'
 
 /**
  * 健康检查端点
@@ -89,6 +90,27 @@ export async function GET(request: NextRequest) {
         model: env.LLM_MODEL,
         timeout_ms: env.LLM_TIMEOUT_MS,
         status: !!env.OPENAI_API_KEY ? 'configured' : 'missing_key'
+      }
+    }
+
+    // S3 阶段：如果启用了 R2 存储，检查 R2 配置和服务状态
+    if (env.featureFlags.ASSET_STORE === 'R2') {
+      checks.r2_storage = {
+        enabled: true,
+        has_config: !!(env.R2_ENDPOINT && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME),
+        bucket: env.R2_BUCKET_NAME,
+        endpoint: env.R2_ENDPOINT,
+        status: 'checking'
+      }
+
+      // 检查 R2 服务健康状况
+      try {
+        const assetHealth = await assetService.checkHealth()
+        checks.r2_storage.status = assetHealth.status
+        checks.r2_storage.details = assetHealth.details
+      } catch (error) {
+        checks.r2_storage.status = 'unhealthy'
+        checks.r2_storage.error = error instanceof Error ? error.message : 'Unknown error'
       }
     }
 
