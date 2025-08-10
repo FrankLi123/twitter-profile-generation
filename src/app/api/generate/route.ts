@@ -4,6 +4,7 @@ import { generateTwitterProfile, checkGenerationServiceHealth } from '@/lib/gene
 import { getAvailableStyles, getAvailablePalettes } from '@/lib/prompts'
 import logger, { createRequestLogger } from '@/lib/logger'
 import { performanceMonitor } from '@/lib/performance-monitor'
+import { jobService } from '@/lib/job-service'
 
 /**
  * 生成请求端点
@@ -126,29 +127,96 @@ export async function POST(request: NextRequest) {
       }, { status: 400 })
     }
 
-    // 5. 调用生成服务
+    // 5. 选择处理方式：Job 系统 vs 直接生成
     reqLogger.info('Starting generation', {
       style,
       palette,
       with_photo,
       has_user_prompt: !!user_prompt,
       additional_keywords_count: additional_keywords?.length || 0,
+      use_job_system: featureFlags.JOBS,
     })
 
-    const result = await generateTwitterProfile({
-      style: style as any,
-      palette: palette as any,
-      with_photo,
-      user_prompt,
-      additional_keywords,
-      user_tier: 'free', // S1 阶段暂时都是免费用户
-      request_id: requestId,
-    })
+    if (featureFlags.JOBS) {
+      // S2 阶段：使用 Job 系统
+      const jobResult = await jobService.createJob({
+        style,
+        palette,
+        with_photo,
+        user_prompt,
+        additional_keywords,
+        user_id: undefined, // S2 阶段暂无用户系统
+      })
 
-    // 6. 记录结果并返回
-    const totalTime = Date.now() - startTime
+      const totalTime = Date.now() - startTime
 
-    if (result.success) {
+      if (jobResult.success) {
+        reqLogger.info('Job created successfully', {
+          type: 'api_job_created',
+          job_id: jobResult.job_id,
+          total_api_time_ms: totalTime,
+        })
+
+        // 记录 API 性能指标
+        performanceMonitor.record('api_generate_job', totalTime, true, {
+          style,
+          palette,
+          job_id: jobResult.job_id,
+        })
+
+        return NextResponse.json({
+          success: true,
+          job_id: jobResult.job_id,
+          message: 'Job created successfully. Use GET /api/jobs/{job_id} to check status.',
+          stage: 'S2',
+          service_status: healthStatus.status,
+        }, { 
+          status: 202, // Accepted
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store, max-age=0',
+          }
+        })
+      } else {
+        reqLogger.error('Job creation failed', {
+          type: 'api_job_error',
+          error_code: jobResult.error?.code,
+          error_message: jobResult.error?.message,
+          total_api_time_ms: totalTime,
+        })
+
+        // 记录失败的 API 性能指标
+        performanceMonitor.record('api_generate_job', totalTime, false, {
+          style,
+          palette,
+          error_code: jobResult.error?.code,
+        })
+
+        return NextResponse.json({
+          success: false,
+          error: {
+            code: jobResult.error?.code || 'JOB_CREATION_FAILED',
+            message: jobResult.error?.message || 'Failed to create job'
+          },
+          stage: 'S2',
+        }, { status: 500 })
+      }
+    } else {
+      // S1 阶段：直接生成（向后兼容）
+      const result = await generateTwitterProfile({
+        style: style as any,
+        palette: palette as any,
+        with_photo,
+        user_prompt,
+        additional_keywords,
+        user_tier: 'free',
+        request_id: requestId,
+      })
+
+      // 6. 记录结果并返回
+      const totalTime = Date.now() - startTime
+
+      if (result.success) {
       reqLogger.info('Generation completed successfully', {
         type: 'api_success',
         generation_time_ms: result.metadata.generation_time_ms,
@@ -214,6 +282,7 @@ export async function POST(request: NextRequest) {
         },
         stage: 'S1',
       }, { status: 500 })
+      }
     }
 
   } catch (error) {
