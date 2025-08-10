@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getEnvConfig, getSafeEnvForLogging } from '@/lib/env'
+import { getPerformanceHealth } from '@/lib/performance-monitor'
 
 /**
  * 健康检查端点
@@ -103,10 +104,14 @@ export async function GET(request: NextRequest) {
       healthData.status = 'degraded'
     }
 
+    // 获取性能健康状态
+    const performanceHealth = getPerformanceHealth()
+
     const response = {
       ...healthData,
       checks,
       config_summary: safeEnv,
+      performance: performanceHealth,
     }
 
     return NextResponse.json(response, { 
