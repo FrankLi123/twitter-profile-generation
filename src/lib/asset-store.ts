@@ -3,12 +3,37 @@ import { featureFlags } from './env'
 import logger from './logger'
 import { performanceMonitor } from './performance-monitor'
 
+// 使用 global 对象来持久化内存存储，防止 Next.js 热重载清空数据
+declare global {
+  var __assetStoreInstance: Map<string, Asset> | undefined
+}
+
 /**
  * Asset 存储服务 - 内存实现
  * S3 阶段使用内存存储，后续可替换为数据库
  */
 class AssetStore {
-  private assets: Map<string, Asset> = new Map()
+  private assets: Map<string, Asset>
+  
+  constructor() {
+    // 在开发模式下使用 global 对象持久化数据
+    if (process.env.NODE_ENV === 'development') {
+      if (!global.__assetStoreInstance) {
+        global.__assetStoreInstance = new Map<string, Asset>()
+        logger.info('Asset store initialized (development mode)', {
+          type: 'asset_store_init',
+          mode: 'global_persistence'
+        })
+      }
+      this.assets = global.__assetStoreInstance
+    } else {
+      this.assets = new Map<string, Asset>()
+      logger.info('Asset store initialized (production mode)', {
+        type: 'asset_store_init',
+        mode: 'local_instance'
+      })
+    }
+  }
 
   /**
    * 创建新的 Asset
