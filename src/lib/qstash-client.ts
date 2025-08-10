@@ -5,6 +5,7 @@
 
 import { env } from './env'
 import logger from './logger'
+import { qstashMonitor } from './qstash-monitor'
 
 export interface QueueJobPayload {
   job_id: string
@@ -25,19 +26,22 @@ class QStashClientImpl implements QStashClient {
   private readonly baseUrl: string
   private readonly token: string
   private readonly webhookUrl: string
+  private readonly isDevelopment: boolean
 
   constructor() {
     if (!env.featureFlags.ASYNC) {
       throw new Error('QStash client requires FF_ASYNC=true')
     }
 
+    this.isDevelopment = env.NODE_ENV === 'development'
     this.baseUrl = 'https://qstash.upstash.io/v2'
     this.token = env.QSTASH_TOKEN!
     this.webhookUrl = `${env.APP_URL}/webhooks/qstash`
 
     logger.info('QStash client initialized', {
       webhook_url: this.webhookUrl,
-      has_token: !!this.token
+      has_token: !!this.token,
+      is_development: this.isDevelopment
     })
   }
 
@@ -49,8 +53,16 @@ class QStashClientImpl implements QStashClient {
     
     try {
       logger.info('Publishing job to QStash', {
+        type: 'qstash_publish_start',
         job_id: payload.job_id,
-        retry_count: payload.retry_count || 0
+        retry_count: payload.retry_count || 0,
+        payload_size: JSON.stringify(payload).length,
+        webhook_url: this.webhookUrl,
+        queue_config: {
+          retries: 3,
+          retry_delay: '2s',
+          has_deduplication: true
+        }
       })
 
       const response = await fetch(`${this.baseUrl}/publish/${encodeURIComponent(this.webhookUrl)}`, {
@@ -73,10 +85,16 @@ class QStashClientImpl implements QStashClient {
 
       if (response.ok) {
         logger.info('Job published successfully', {
+          type: 'qstash_publish_success',
           job_id: payload.job_id,
           message_id: result.messageId,
-          duration_ms: duration
+          duration_ms: duration,
+          queue_position: result.queueLength || 'unknown',
+          estimated_delivery: result.deliveryDelay || 'immediate'
         })
+        
+        // 记录发布成功的监控指标
+        qstashMonitor.recordJobPublished(payload.job_id, result.messageId)
         
         return {
           success: true,
@@ -84,15 +102,18 @@ class QStashClientImpl implements QStashClient {
         }
       } else {
         logger.error('Failed to publish job to QStash', {
+          type: 'qstash_publish_error',
           job_id: payload.job_id,
           status: response.status,
-          error: result,
-          duration_ms: duration
+          status_text: response.statusText,
+          error_details: result,
+          duration_ms: duration,
+          headers: Object.fromEntries(response.headers.entries())
         })
         
         return {
           success: false,
-          error: result.error || `HTTP ${response.status}`
+          error: result.error || `HTTP ${response.status}: ${response.statusText}`
         }
       }
 
