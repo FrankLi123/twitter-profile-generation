@@ -89,7 +89,7 @@ class R2Client {
     key: string,
     buffer: Buffer,
     contentType: string,
-    metadata: Record<string, string> = {}
+    metadata: Record<string, any> = {}
   ): Promise<UploadResult> {
     if (!this.client || !this.config) {
       return {
@@ -102,12 +102,18 @@ class R2Client {
     }
 
     try {
+      // 确保所有 metadata 值都是字符串
+      const sanitizedMetadata: Record<string, string> = {}
+      for (const [k, v] of Object.entries(metadata)) {
+        sanitizedMetadata[k] = String(v || '')
+      }
+
       const command = new PutObjectCommand({
         Bucket: this.config.bucketName,
         Key: key,
         Body: buffer,
         ContentType: contentType,
-        Metadata: metadata,
+        Metadata: sanitizedMetadata,
       })
 
       await this.client.send(command)
