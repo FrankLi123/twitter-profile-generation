@@ -8,6 +8,7 @@ import { getQStashClient } from '@/lib/qstash-client'
 import { jobService } from '@/lib/job-service'
 import { JobStatus } from '@/types/job'
 import logger from '@/lib/logger'
+import { qstashMonitor } from '@/lib/qstash-monitor'
 
 interface QueueJobPayload {
   job_id: string
@@ -32,9 +33,16 @@ export async function POST(request: NextRequest) {
     const signature = request.headers.get('upstash-signature') || ''
 
     logger.info('QStash webhook received', {
-      type: 'qstash_webhook',
+      type: 'qstash_webhook_received',
       has_signature: !!signature,
-      body_length: rawBody.length
+      body_length: rawBody.length,
+      headers: {
+        signature: signature ? 'present' : 'missing',
+        content_type: request.headers.get('content-type'),
+        user_agent: request.headers.get('user-agent'),
+        upstash_message_id: request.headers.get('upstash-message-id'),
+        upstash_retries: request.headers.get('upstash-retries')
+      }
     })
 
     // 2. 验证签名
@@ -71,11 +79,25 @@ export async function POST(request: NextRequest) {
 
     const { job_id, retry_count = 0 } = payload
 
+    // 记录任务被交付
+    qstashMonitor.recordJobDelivered(job_id, retry_count)
+
     logger.info('Processing queued job', {
       type: 'qstash_job_start',
       job_id,
       retry_count,
-      payload_keys: Object.keys(payload)
+      payload: {
+        style: payload.style,
+        palette: payload.palette,
+        with_photo: payload.with_photo,
+        has_user_prompt: !!payload.user_prompt,
+        additional_keywords_count: payload.additional_keywords?.length || 0
+      },
+      queue_metadata: {
+        message_id: request.headers.get('upstash-message-id'),
+        queue_retries: request.headers.get('upstash-retries'),
+        delivered_at: new Date().toISOString()
+      }
     })
 
     // 4. 验证任务存在并更新状态
@@ -112,15 +134,30 @@ export async function POST(request: NextRequest) {
       retry_count
     })
 
+    // 记录任务开始处理
+    qstashMonitor.recordJobStarted(job_id)
+
     // 7. 异步处理任务（不等待完成）
-    jobService.processJob(job_id).catch(error => {
-      logger.error('QStash job processing failed', {
-        type: 'qstash_job_error',
-        job_id,
-        retry_count,
-        error: error instanceof Error ? error.message : 'Unknown error'
+    jobService.processJob(job_id)
+      .then(() => {
+        // 处理成功
+        qstashMonitor.recordJobCompleted(job_id, true)
+        logger.info('QStash job processing completed successfully', {
+          type: 'qstash_job_success',
+          job_id,
+          retry_count
+        })
       })
-    })
+      .catch(error => {
+        // 处理失败
+        qstashMonitor.recordJobCompleted(job_id, false)
+        logger.error('QStash job processing failed', {
+          type: 'qstash_job_error',
+          job_id,
+          retry_count,
+          error: error instanceof Error ? error.message : 'Unknown error'
+        })
+      })
 
     const processingTime = Date.now() - startTime
 
