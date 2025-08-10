@@ -35,11 +35,14 @@ export interface GenerationResult {
       generation_time_ms: number
       model_used: string
       storage_provider?: string // S3 阶段新增
+      naming_enabled?: boolean // S4 阶段新增
+      naming_success?: boolean // S4 阶段新增
     }
     assets?: Array<{
       id: string
-      type: 'avatar' | 'header'
+      type: 'avatar' | 'header' | 'name' | 'bio' // S4 阶段扩展
       url: string
+      content?: string // S4 阶段新增：文本内容
       expires_at: number
       metadata?: Record<string, any>
     }> // S3 阶段新增
