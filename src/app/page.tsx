@@ -28,10 +28,17 @@ export default function HomePage() {
 
       const data = await response.json()
       
-      if (response.ok) {
-        setResult(data)
-      } else {
+      if (!response.ok) {
         setError(data.error?.message || '生成失败，请重试')
+        return
+      }
+
+      // S3 阶段：如果返回了 job_id，开始轮询
+      if (data.job_id) {
+        await pollJobStatus(data.job_id)
+      } else {
+        // S1 阶段：直接返回结果
+        setResult(data)
       }
     } catch (err) {
       console.error('Generation error:', err)
@@ -39,6 +46,54 @@ export default function HomePage() {
     } finally {
       setIsGenerating(false)
     }
+  }
+
+  const pollJobStatus = async (jobId: string) => {
+    const maxAttempts = 30 // 最多等待 30 次（约 60 秒）
+    let attempts = 0
+
+    const poll = async (): Promise<void> => {
+      try {
+        attempts++
+        const response = await fetch(`/api/jobs/${jobId}`)
+        const data = await response.json()
+
+        if (!response.ok) {
+          throw new Error(data.error?.message || 'Job 查询失败')
+        }
+
+        const job = data.job
+        
+        if (job.status === 'SUCCEEDED') {
+          // 转换 Job 结果为前端期望的格式
+          setResult({
+            success: true,
+            data: {
+              avatar_url: job.result.avatar_url,
+              header_url: job.result.header_url,
+              metadata: job.result.metadata,
+              assets: job.result.assets, // S3 新增：资产信息
+            },
+            stage: data.stage,
+          })
+          return
+        } else if (job.status === 'FAILED') {
+          throw new Error(job.error?.message || '生成失败')
+        } else if (job.status === 'RUNNING' || job.status === 'CREATED') {
+          // 继续轮询
+          if (attempts < maxAttempts) {
+            setTimeout(() => poll(), 2000) // 每 2 秒查询一次
+          } else {
+            throw new Error('生成超时，请重试')
+          }
+        }
+      } catch (err) {
+        console.error('Job polling error:', err)
+        setError(err instanceof Error ? err.message : '生成失败，请重试')
+      }
+    }
+
+    await poll()
   }
 
   const handleReset = () => {
@@ -63,9 +118,9 @@ export default function HomePage() {
             </p>
             
             {/* 阶段指示器 */}
-            <div className="inline-flex items-center px-3 py-1 rounded-full text-sm bg-blue-100 text-blue-800">
-              <span className="w-2 h-2 bg-blue-600 rounded-full mr-2"></span>
-              S1 阶段 - 直连生成
+            <div className="inline-flex items-center px-3 py-1 rounded-full text-sm bg-green-100 text-green-800">
+              <span className="w-2 h-2 bg-green-600 rounded-full mr-2"></span>
+              {featureFlags.ASSET_STORE === 'R2' ? 'S3 阶段 - R2 存储 + 预签名' : 'S2 阶段 - Job 系统'}
             </div>
           </div>
         </div>
