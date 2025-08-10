@@ -14,9 +14,34 @@ import {
 } from '@/types/job'
 import logger from './logger'
 
+// 使用 global 对象来持久化内存存储，防止 Next.js 热重载清空数据
+declare global {
+  var __jobStoreInstance: Map<string, Job> | undefined
+}
+
 class MemoryJobStore implements JobStore {
-  private jobs = new Map<string, Job>()
+  private jobs: Map<string, Job>
   private readonly maxJobs = 1000 // 最大保留任务数
+  
+  constructor() {
+    // 在开发模式下使用 global 对象持久化数据
+    if (process.env.NODE_ENV === 'development') {
+      if (!global.__jobStoreInstance) {
+        global.__jobStoreInstance = new Map<string, Job>()
+        logger.info('Job store initialized (development mode)', {
+          type: 'job_store_init',
+          mode: 'global_persistence'
+        })
+      }
+      this.jobs = global.__jobStoreInstance
+    } else {
+      this.jobs = new Map<string, Job>()
+      logger.info('Job store initialized (production mode)', {
+        type: 'job_store_init', 
+        mode: 'local_instance'
+      })
+    }
+  }
   
   /**
    * 创建新任务

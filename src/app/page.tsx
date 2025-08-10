@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { featureFlags } from '@/lib/env'
 import GenerationForm from '@/components/generation-form'
 import GenerationResultDisplay from '@/components/generation-result'
@@ -11,6 +11,14 @@ export default function HomePage() {
   const [result, setResult] = useState<GenerationResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [showDebugInfo, setShowDebugInfo] = useState(false)
+  const [clientFeatureFlags, setClientFeatureFlags] = useState<any>(null)
+  const [isClient, setIsClient] = useState(false)
+
+  // 客户端水合完成后加载 feature flags
+  useEffect(() => {
+    setIsClient(true)
+    setClientFeatureFlags(featureFlags)
+  }, [])
 
   const handleGenerate = async (request: GenerationRequest) => {
     setIsGenerating(true)
@@ -101,7 +109,9 @@ export default function HomePage() {
     setError(null)
   }
 
-  const canGenerate = featureFlags.FAL_DIRECT || featureFlags.FAKE_PROVIDER
+  const canGenerate = isClient && clientFeatureFlags ? 
+    (clientFeatureFlags.FAL_DIRECT || clientFeatureFlags.FAKE_PROVIDER || clientFeatureFlags.JOBS) : 
+    false
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -120,7 +130,7 @@ export default function HomePage() {
             {/* 阶段指示器 */}
             <div className="inline-flex items-center px-3 py-1 rounded-full text-sm bg-green-100 text-green-800">
               <span className="w-2 h-2 bg-green-600 rounded-full mr-2"></span>
-              {featureFlags.ASSET_STORE === 'R2' ? 'S3 阶段 - R2 存储 + 预签名' : 'S2 阶段 - Job 系统'}
+              {isClient && clientFeatureFlags?.ASSET_STORE === 'R2' ? 'S3 阶段 - R2 存储 + 预签名' : 'S2 阶段 - Job 系统'}
             </div>
           </div>
         </div>
@@ -158,14 +168,14 @@ export default function HomePage() {
                   <div className="space-y-2">
                     <div className="flex justify-between">
                       <span>假数据模式:</span>
-                      <span className={`font-mono ${featureFlags.FAKE_PROVIDER ? 'text-green-600' : 'text-red-600'}`}>
-                        {featureFlags.FAKE_PROVIDER ? '✓ 启用' : '✗ 禁用'}
+                      <span className={`font-mono ${clientFeatureFlags?.FAKE_PROVIDER ? 'text-green-600' : 'text-red-600'}`}>
+                        {clientFeatureFlags?.FAKE_PROVIDER ? '✓ 启用' : '✗ 禁用'}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span>直连 Fal:</span>
-                      <span className={`font-mono ${featureFlags.FAL_DIRECT ? 'text-green-600' : 'text-red-600'}`}>
-                        {featureFlags.FAL_DIRECT ? '✓ 启用' : '✗ 禁用'}
+                      <span className={`font-mono ${clientFeatureFlags?.FAL_DIRECT ? 'text-green-600' : 'text-red-600'}`}>
+                        {clientFeatureFlags?.FAL_DIRECT ? '✓ 启用' : '✗ 禁用'}
                       </span>
                     </div>
                   </div>
@@ -210,7 +220,7 @@ export default function HomePage() {
             <p>
               当前版本: S1 阶段 | 
               服务状态: {canGenerate ? '可用' : '不可用'} |
-              {featureFlags.FAKE_PROVIDER && ' 演示模式 |'}
+              {isClient && clientFeatureFlags?.FAKE_PROVIDER && ' 演示模式 |'}
               <a href="/api/health" className="text-blue-600 hover:text-blue-800 ml-1">
                 系统状态
               </a>

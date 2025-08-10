@@ -34,7 +34,15 @@ export interface GenerationResult {
       palette: string
       generation_time_ms: number
       model_used: string
+      storage_provider?: string // S3 阶段新增
     }
+    assets?: Array<{
+      id: string
+      type: 'avatar' | 'header'
+      url: string
+      expires_at: number
+      metadata?: Record<string, any>
+    }> // S3 阶段新增
   }
   error?: {
     code: string
