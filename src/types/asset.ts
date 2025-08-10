@@ -14,6 +14,11 @@ export interface Asset {
     size_bytes?: number
     original_url?: string // 原始生成的 URL（用于备份）
     r2_key?: string // R2 存储键
+    storage_provider?: string // 存储提供商
+    generation_model?: string // 生成模型
+    prompt?: string // 生成提示词
+    dimensions?: string // 图片尺寸
+    seed?: number // 生成种子
   }
 }
 
