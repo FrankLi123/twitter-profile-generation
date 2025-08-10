@@ -78,7 +78,7 @@ export async function withRetry<T>(
   const finalConfig = { ...DEFAULT_RETRY_CONFIG, ...config }
   const { operationName, requestId } = context
   
-  let lastError: Error
+  let lastError: Error | undefined
   
   for (let attempt = 1; attempt <= finalConfig.maxAttempts; attempt++) {
     try {
@@ -152,10 +152,10 @@ export async function withRetry<T>(
     requestId,
     operationName,
     totalAttempts: finalConfig.maxAttempts,
-    finalError: lastError.message
+    finalError: lastError?.message
   })
   
-  throw lastError
+  throw lastError || new Error('All retry attempts failed')
 }
 
 /**

@@ -201,7 +201,7 @@ class MemoryJobStore implements JobStore {
     const cutoffTime = Date.now() - olderThanMs
     const toDelete: string[] = []
     
-    for (const [id, job] of this.jobs.entries()) {
+    for (const [id, job] of Array.from(this.jobs.entries())) {
       // 只清理已完成且超过时间的任务
       if (job.created_at < cutoffTime && 
           (job.status === JobStatus.SUCCEEDED || job.status === JobStatus.FAILED)) {

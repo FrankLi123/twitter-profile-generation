@@ -138,7 +138,7 @@ class PerformanceMonitor {
    * 获取所有操作的统计信息
    */
   getAllStats(timeWindowMs?: number): Record<string, PerformanceStats> {
-    const operations = [...new Set(this.metrics.map(m => m.operation))]
+    const operations = Array.from(new Set(this.metrics.map(m => m.operation)))
     const stats: Record<string, PerformanceStats> = {}
 
     for (const operation of operations) {
