@@ -13,6 +13,88 @@ import { withRetry } from './error-handler'
 class AssetService {
   
   /**
+   * 存储文本资产（name/bio）
+   */
+  async storeTextAsset(
+    jobId: string,
+    type: 'name' | 'bio',
+    content: string,
+    metadata: Record<string, any> = {}
+  ): Promise<AssetResponse> {
+    const startTime = Date.now()
+    const operationName = 'store_text_asset'
+    
+    try {
+      // 验证内容长度
+      const maxLength = type === 'name' ? 20 : 70
+      if (content.length > maxLength) {
+        return {
+          success: false,
+          error: {
+            code: 'CONTENT_TOO_LONG',
+            message: `${type} content exceeds maximum length of ${maxLength} characters`
+          }
+        }
+      }
+
+      // 创建文本资产
+      const assetRequest: CreateAssetRequest = {
+        job_id: jobId,
+        type,
+        url: '', // 文本资产不需要 URL
+        content,
+        expires_in_seconds: 24 * 60 * 60, // 24 小时
+        metadata: {
+          ...metadata,
+          content_type: 'text/plain',
+          text_length: content.length,
+          storage_provider: 'local',
+        },
+      }
+      
+      const result = await assetStore.create(assetRequest)
+      
+      performanceMonitor.record(operationName, Date.now() - startTime, result.success, {
+        job_id: jobId,
+        asset_type: type,
+        content_length: content.length,
+      })
+      
+      logger.info('Text asset stored', {
+        type: 'text_asset_stored',
+        job_id: jobId,
+        asset_type: type,
+        content_length: content.length,
+        asset_id: result.asset?.id
+      })
+      
+      return result
+
+    } catch (error) {
+      performanceMonitor.record(operationName, Date.now() - startTime, false, {
+        job_id: jobId,
+        asset_type: type,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      
+      logger.error('Failed to store text asset', {
+        type: 'text_asset_error',
+        job_id: jobId,
+        asset_type: type,
+        error: error instanceof Error ? error.message : String(error),
+      })
+
+      return {
+        success: false,
+        error: {
+          code: 'STORAGE_FAILED',
+          message: error instanceof Error ? error.message : 'Failed to store text asset'
+        }
+      }
+    }
+  }
+
+  /**
    * 从 Fal.ai 生成的 URL 下载图片并存储到 R2
    */
   async storeGeneratedImage(
