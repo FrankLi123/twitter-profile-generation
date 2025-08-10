@@ -19,6 +19,7 @@ import { featureFlags } from './env'
 import { ff } from './feature-flags'
 import logger, { createJobLogger } from './logger'
 import { performanceMonitor } from './performance-monitor'
+import { getQStashClient } from './qstash-client'
 
 class JobServiceImpl implements JobService {
   
@@ -48,16 +49,58 @@ class JobServiceImpl implements JobService {
         palette: request.palette,
       })
       
-      // 如果启用了 Jobs 功能，立即开始处理
+      // 如果启用了 Jobs 功能，选择处理方式
       if (featureFlags.JOBS) {
-        // 异步处理任务，不等待完成
-        this.processJob(job.id).catch(error => {
-          logger.error('Job processing failed', {
-            type: 'job_process_error',
+        if (featureFlags.ASYNC) {
+          // S5 阶段：投递到 QStash 队列
+          const qstashClient = getQStashClient()
+          const queueResult = await qstashClient.publish({
             job_id: job.id,
-            error: error.message,
+            style: request.style,
+            palette: request.palette,
+            with_photo: request.with_photo,
+            user_prompt: request.user_prompt,
+            additional_keywords: request.additional_keywords,
+            retry_count: 0
           })
-        })
+
+          if (queueResult.success) {
+            // 更新任务状态为 QUEUED
+            await this.updateJobStatus(job.id, JobStatus.QUEUED, {
+              queued_at: Date.now()
+            })
+
+            logger.info('Job queued successfully', {
+              type: 'job_queued',
+              job_id: job.id,
+              message_id: queueResult.message_id,
+            })
+          } else {
+            logger.error('Failed to queue job, falling back to direct processing', {
+              type: 'queue_failed',
+              job_id: job.id,
+              error: queueResult.error,
+            })
+
+            // 降级到直接处理
+            this.processJob(job.id).catch(error => {
+              logger.error('Job processing failed after queue failure', {
+                type: 'job_process_error',
+                job_id: job.id,
+                error: error.message,
+              })
+            })
+          }
+        } else {
+          // S2-S4 阶段：直接异步处理任务，不等待完成
+          this.processJob(job.id).catch(error => {
+            logger.error('Job processing failed', {
+              type: 'job_process_error',
+              job_id: job.id,
+              error: error.message,
+            })
+          })
+        }
       }
       
       return {
@@ -106,6 +149,7 @@ class JobServiceImpl implements JobService {
           id: job.id,
           status: job.status,
           created_at: job.created_at,
+          queued_at: job.queued_at,     // S5 阶段新增：队列投递时间
           started_at: job.started_at,
           finished_at: job.finished_at,
         }
